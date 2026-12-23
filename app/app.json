@@ -1,0 +1,88 @@
+{
+  "expo": {
+    "name": "Bukajizhang",
+    "slug": "bukajizhang",
+    "scheme": [
+      "bukajizhang",
+      "bukaijizhang"
+    ],
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#F2F2F7"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.bukajizhang.ledger",
+      "buildNumber": "2",
+      "infoPlist": {
+        "CFBundleDevelopmentRegion": "zh-Hans",
+        "CFBundleLocalizations": [
+          "zh-Hans",
+          "zh_CN"
+        ],
+        "CFBundleDisplayName": "咘咔记账",
+        "NSPhotoLibraryUsageDescription": "选择一张图片作为账户图标或头像",
+        "NSPhotoLibraryAddUsageDescription": "用于将赞赏二维码保存到你的系统相册",
+        "NSCameraUsageDescription": "拍一张照片作为账户图标或头像",
+        "LSApplicationQueriesSchemes": [
+          "weixin",
+          "alipays",
+          "alipayqr",
+          "shortcuts"
+        ],
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSSupportsLiveActivities": true,
+        "NSMicrophoneUsageDescription": "用于记一笔时的语音输入识别",
+        "NSSpeechRecognitionUsageDescription": "用于将你的语音实时转为记账文字",
+        "NSFaceIDUsageDescription": "用于解锁咘咔记账，保护你的账目与资产隐私"
+      }
+    },
+    "android": {
+      "package": "com.bukajizhang.ledger",
+      "adaptiveIcon": {
+        "backgroundColor": "#A9F0C8",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 2
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-sharing",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "选择一张图片作为账户图标或头像",
+          "cameraPermission": "拍一张照片作为账户图标或头像"
+        }
+      ],
+      "@bacons/apple-targets",
+      [
+        "llama.rn",
+        {
+          "enableEntitlements": false,
+          "forceCxx20": true
+        }
+      ],
+      "./plugins/withAutoEntryIntent",
+      "./plugins/withNativeSpeech",
+      "./plugins/withNativeSystem",
+      "./plugins/withBundledLlm",
+      "./plugins/withAlternateAppIcons",
+      "./plugins/withChineseLocale",
+      "expo-router"
+    ],
+    "updates": {
+      "enabled": false
+    }
+  }
+}

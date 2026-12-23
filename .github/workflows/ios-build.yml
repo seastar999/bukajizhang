@@ -1,0 +1,160 @@
+name: Build unsigned iOS IPA
+
+# 在 GitHub 的 macOS 机器上构建，产出「未签名 IPA」。
+# 下载后用 Sideloadly / AltStore 用自己的 Apple ID 重签安装。
+#
+# 触发：Actions 页面手动运行，或推送 tag（v*）
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+      - name: TypeScript & Core Tests
+        working-directory: app
+        run: |
+          npm run typecheck
+          npm test
+      - name: Regression Tests
+        run: node _regress.js
+      - name: Verify auto-engine bundle builds
+        working-directory: app
+        run: node scripts/build-auto-engine.js
+
+  build:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          XCODE_APP="/Applications/Xcode_26.3.app"
+          if [ ! -d "$XCODE_APP" ]; then
+            XCODE_APP=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          fi
+          echo "Selecting $XCODE_APP"
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --no-audit --no-fund
+
+      - name: Build shared auto engine
+        working-directory: app
+        run: node scripts/build-auto-engine.js
+
+      - name: Prebuild iOS project
+        working-directory: app
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: app/ios/Pods
+          key: ${{ runner.os }}-pods-${{ hashFiles('app/ios/Podfile', 'app/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-pods-
+
+      - name: Install CocoaPods
+        working-directory: app/ios
+        run: pod install
+
+      - name: Build unsigned archive
+        working-directory: app/ios
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME="Bukajizhang"
+          echo "workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild -list -workspace "$WORKSPACE" || true
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/App.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            archive
+
+      - name: Package unsigned IPA
+        working-directory: app/ios
+        run: |
+          set -euo pipefail
+          APP=$(find build/App.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -n 1)
+          echo "app=$APP"
+          test -f "$APP/auto-engine.js" || { echo "Missing auto-engine.js in .app"; exit 1; }
+          ls -d "$APP/PlugIns/"*.appex >/dev/null 2>&1 || { echo "Missing widget .appex in .app/PlugIns"; exit 1; }
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          cd build
+          zip -qry Bukajizhang-unsigned.ipa Payload
+
+      - name: Publish IPA to GitHub Release (no Actions storage quota limit)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="latest-unsigned"
+          if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          IPA="app/ios/build/Bukajizhang-unsigned.ipa"
+          NOTES="Automated unsigned iOS build from commit \`${GITHUB_SHA::7}\` (Run #${GITHUB_RUN_NUMBER})."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --notes "$NOTES" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$IPA" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Bukajizhang ($TAG)" \
+              --notes "$NOTES" \
+              --prerelease \
+              --target "${GITHUB_SHA}"
+          fi
+          RELEASE_URL=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url -q .url)
+          echo "### ✅ 未签名 IPA 已发布至 GitHub Releases" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 下载页面：${RELEASE_URL}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- 文件：\`Bukajizhang-unsigned.ipa\`（提交 \`${GITHUB_SHA::7}\`）" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Artifact (best-effort, 3-day retention)
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Bukajizhang-unsigned-ipa
+          path: app/ios/build/Bukajizhang-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3
