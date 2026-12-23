@@ -1,6 +1,12 @@
 {
   "name": "app",
   "version": "1.0.0",
+  "license": "BUSL-1.1",
+  "author": "seastar999 <2053457729@qq.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/seastar999/bukajizhang.git"
+  },
   "main": "expo-router/entry",
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",

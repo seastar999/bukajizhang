@@ -1,20 +1,54 @@
 Business Source License 1.1
 
+Copyright (c) 2026 seastar999. All rights reserved.
+
 Licensor: seastar999 (2053457729@qq.com)
-Licensed Work: Bukajizhang (咘咔记账)
+Licensed Work: Bukajizhang (咘咔记账) — https://github.com/seastar999/bukajizhang
 Additional Use Grant:
-  1. Personal non-commercial use, academic study, and open-source
-     contributions (Pull Requests) to the Licensed Work are permitted
-     free of charge.
-  2. Non-commercial derivative works and redistributions are permitted
-     provided that this license notice is retained and the full source
-     code of the derivative work is publicly available under the same
-     non-commercial terms.
-  3. Any commercial use — including but not limited to paid distribution,
-     commercial App Store / enterprise redistribution, commercial product
-     embedding, paid hosting/SaaS, or production use within a for-profit
-     organization — requires a separate written commercial license from
-     the Licensor (contact: 2053457729@qq.com).
+  1. Personal & Non-Commercial Use:
+     Personal non-commercial use, academic research, self-building for
+     personal devices, and submitting contributions (Pull Requests) to
+     the Licensed Work are permitted free of charge.
+
+  2. Derivative Works & Open-Source Obligation (Copyleft):
+     Non-commercial modification, derivative works, and redistribution
+     are permitted ONLY if all of the following conditions are met:
+     (a) This LICENSE file and original copyright notice are prominently
+         retained, with clear attribution linking to
+         https://github.com/seastar999/bukajizhang;
+     (b) The complete corresponding source code of any modified or
+         derivative work is publicly released under the exact same
+         license terms (closed-source forks or concealed modifications
+         are strictly prohibited);
+     (c) The derivative work and its redistribution remain strictly
+         non-commercial.
+
+  3. Commercial & Store Distribution Restriction:
+     Any commercial use or restricted distribution requires a separate
+     written commercial license from the Licensor (contact:
+     2053457729@qq.com). Prohibited acts without written authorization
+     include, without limitation:
+     - Paid distribution, resale, or commercial bundling;
+     - Publishing or re-uploading the Licensed Work or any derivative
+       work (whether paid or free) to the Apple App Store, public
+       TestFlight, Google Play, or commercial third-party app stores;
+     - Monetization via advertisements, in-app purchases, subscriptions,
+       paid memberships, or paid SaaS / hosted services;
+     - Embedding into commercial products, paid templates, or paid
+       commercial courses;
+     - Internal production use within any for-profit company or
+       commercial organization.
+
+  4. Brand & Visual Assets:
+     The names "咘咔记账" and "Bukajizhang", together with the original
+     app icons, mascot illustrations, and brand visual assets, remain
+     the exclusive property of the Licensor and may not be used to
+     publish, market, or imply official endorsement of unauthorized
+     derivative or competing applications.
+
+  5. Third-Party Components:
+     Third-party open-source dependencies included or referenced by
+     this project remain subject to their respective licenses.
 
 Change Date: 2030-12-23
 Change License: GNU General Public License v3.0 or later (GPL-3.0-or-later)
