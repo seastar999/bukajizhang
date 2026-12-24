@@ -147,29 +147,29 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
           fi
           IPA="app/ios/build/Bukajizhang-unsigned.ipa"
-          NOTES=$(cat <<EOF
-## 咘咔记账 ${TAG}
-
-### 更新内容
-- **全功能免费开放**：所有记账、规则与端侧离线模型能力均免费使用，可在「我的」页面随心支持项目持续维护。
-- **咘咔 AI 交互焕新**：长按对话气泡弹出毛玻璃悬浮菜单，支持修改、复制、自由选择部分文本与分享；推理模型的思考过程默认折叠收纳，点击可展开查看。
-- **离线模型选择更从容**：DeepSeek 新增 2.6 GB 与 3.3 GB 两档中量模型并补齐国内源；切换分组时下载进度收纳在筛选栏右侧，点击即可切回。
-- **外观与细节打磨**：「我的 → 外观」改为紧凑单行排布，选中配色与桌面图标自动置顶；完善了账本备份恢复与界面动画细节。
-
-### 安装方式
-下载下方 \`Bukajizhang-unsigned.ipa\`，使用 SideStore / AltStore / Sideloadly 签名安装即可；覆盖安装不会清除原有本地账本数据。
-
-<sub>构建提交：\`${GITHUB_SHA::7}\` · Run #${GITHUB_RUN_NUMBER}</sub>
-EOF
-          )
+          NOTES_FILE="app/ios/build/release-notes.md"
+          printf '%s\n' \
+            "## 咘咔记账 ${TAG}" \
+            "" \
+            "### 更新内容" \
+            "- **全功能免费开放**：所有记账、规则与端侧离线模型能力均免费使用，可在「我的」页面随心支持项目持续维护。" \
+            "- **咘咔 AI 交互焕新**：长按对话气泡弹出毛玻璃悬浮菜单，支持修改、复制、自由选择部分文本与分享；推理模型的思考过程默认折叠收纳，点击可展开查看。" \
+            "- **离线模型选择更从容**：DeepSeek 新增 2.6 GB 与 3.3 GB 两档中量模型并补齐国内源；切换分组时下载进度收纳在筛选栏右侧，点击即可切回。" \
+            "- **外观与细节打磨**：「我的 → 外观」改为紧凑单行排布，选中配色与桌面图标自动置顶；完善了账本备份恢复与界面动画细节。" \
+            "" \
+            "### 安装方式" \
+            "下载下方 \`Bukajizhang-unsigned.ipa\`，使用 SideStore / AltStore / Sideloadly 签名安装即可；覆盖安装不会清除原有本地账本数据。" \
+            "" \
+            "<sub>构建提交：\`${GITHUB_SHA::7}\` · Run #${GITHUB_RUN_NUMBER}</sub>" \
+            > "$NOTES_FILE"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$IPA" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$TAG" --title "咘咔记账 ${TAG}" --notes "$NOTES" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --title "咘咔记账 ${TAG}" --notes-file "$NOTES_FILE" --prerelease=false --latest --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" "$IPA" \
               --repo "$GITHUB_REPOSITORY" \
               --title "咘咔记账 ${TAG}" \
-              --notes "$NOTES" \
+              --notes-file "$NOTES_FILE" \
               --latest \
               --target "${GITHUB_SHA}"
           fi

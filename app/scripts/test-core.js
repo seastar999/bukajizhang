@@ -6480,6 +6480,16 @@ test('DeepSeek-R1 / Qwen3 思考链分离：绝不把未闭合或无开标签的
   assert.strictEqual(r4.thinking, '');
 });
 
+test('版本一致性：app.json / package.json / version.ts 严格同步', () => {
+  const versionMod = loadTsModule('src/version.ts');
+  const appJson = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'app.json'), 'utf8'));
+  const pkgJson = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8'));
+  assert.strictEqual(versionMod.APP_VERSION, appJson.expo.version);
+  assert.strictEqual(versionMod.APP_VERSION, pkgJson.version);
+  assert.strictEqual(versionMod.CURRENT_RELEASE_NOTES.version, versionMod.APP_VERSION);
+  assert.ok(versionMod.CURRENT_RELEASE_NOTES.items.length >= 3);
+});
+
 // ---------- 汇总 ----------
 (async () => {
   for (const item of asyncTests) {

@@ -37,19 +37,23 @@ export const WhatsNewModal = React.memo(function WhatsNewModal({
 
   useEffect(() => {
     if (isControlled || blocked || checkedRef.current) return;
-    checkedRef.current = true;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     void (async () => {
       try {
         const seen = await AsyncStorage.getItem(WHATS_NEW_SEEN_KEY);
-        if (!alive || seen === APP_VERSION) return;
-        // 先落盘再展示，保证即使阅读中途退出应用，当前版本也严格只弹一次
-        await AsyncStorage.setItem(WHATS_NEW_SEEN_KEY, APP_VERSION);
         if (!alive) return;
+        if (seen === APP_VERSION) {
+          checkedRef.current = true;
+          return;
+        }
         timer = setTimeout(() => {
-          if (alive) setAutoVisible(true);
+          if (!alive) return;
+          checkedRef.current = true;
+          // 真正弹出那一刻再落盘，避免 280ms 内切后台或触发隐私锁导致漏弹
+          void AsyncStorage.setItem(WHATS_NEW_SEEN_KEY, APP_VERSION).catch(() => {});
+          setAutoVisible(true);
         }, 280);
       } catch {
         // 读取异常时静默跳过，不打断正常启动
@@ -62,7 +66,7 @@ export const WhatsNewModal = React.memo(function WhatsNewModal({
     };
   }, [isControlled, blocked]);
 
-  const visible = isControlled ? Boolean(controlledVisible) : autoVisible;
+  const visible = isControlled ? Boolean(controlledVisible) : autoVisible && !blocked;
   const handleClose = useCallback(() => {
     if (isControlled) {
       controlledOnClose?.();
