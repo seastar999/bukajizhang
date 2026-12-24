@@ -200,6 +200,58 @@ export const LLM_MODELS: readonly LlmModelOption[] = [
     ],
   },
   {
+    id: 'deepseek-r1-0528-qwen3-8b-ud-iq2_xxs',
+    family: 'deepseek',
+    name: 'DeepSeek-R1-0528-8B (UD-IQ2_XXS)',
+    tierLabel: '8B 轻量',
+    filename: 'DeepSeek-R1-0528-Qwen3-8B-UD-IQ2_XXS.gguf',
+    sizeLabel: '约 2.60 GB',
+    expectedBytes: 2_601_683_456,
+    minValidBytes: 1_900_000_000,
+    recommendedDevices: 'iPhone 15 Pro / 16 / 17 系列（8GB 内存）',
+    summary: 'DeepSeek-R1-0528 轻量 8B 蒸馏版，兼顾体积与长链推理',
+    sources: [
+      {
+        label: '魔搭国内源',
+        url: 'https://modelscope.cn/models/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/master/DeepSeek-R1-0528-Qwen3-8B-UD-IQ2_XXS.gguf',
+      },
+      {
+        label: 'HF 国内镜像',
+        url: 'https://hf-mirror.com/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/main/DeepSeek-R1-0528-Qwen3-8B-UD-IQ2_XXS.gguf',
+      },
+      {
+        label: 'HuggingFace 官方',
+        url: 'https://huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/main/DeepSeek-R1-0528-Qwen3-8B-UD-IQ2_XXS.gguf',
+      },
+    ],
+  },
+  {
+    id: 'deepseek-r1-0528-qwen3-8b-q2_k',
+    family: 'deepseek',
+    name: 'DeepSeek-R1-0528-8B (Q2_K)',
+    tierLabel: '8B 均衡',
+    filename: 'DeepSeek-R1-0528-Qwen3-8B-Q2_K.gguf',
+    sizeLabel: '约 3.28 GB',
+    expectedBytes: 3_281_734_144,
+    minValidBytes: 2_400_000_000,
+    recommendedDevices: 'iPhone 15 Pro / 16 / 17 系列（8GB+ 内存）',
+    summary: 'DeepSeek-R1-0528 均衡量化版，账单归类与规则分析更稳定',
+    sources: [
+      {
+        label: '魔搭国内源',
+        url: 'https://modelscope.cn/models/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/master/DeepSeek-R1-0528-Qwen3-8B-Q2_K.gguf',
+      },
+      {
+        label: 'HF 国内镜像',
+        url: 'https://hf-mirror.com/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/main/DeepSeek-R1-0528-Qwen3-8B-Q2_K.gguf',
+      },
+      {
+        label: 'HuggingFace 官方',
+        url: 'https://huggingface.co/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/main/DeepSeek-R1-0528-Qwen3-8B-Q2_K.gguf',
+      },
+    ],
+  },
+  {
     id: 'deepseek-r1-qwen-7b-q3_k_m',
     family: 'deepseek',
     name: 'DeepSeek-R1-7B (Q3_K_M)',
@@ -237,6 +289,10 @@ export const LLM_MODELS: readonly LlmModelOption[] = [
     recommendedDevices: 'iPhone 16 Pro Max / 17 Pro 旗舰（12GB 内存）',
     summary: 'DeepSeek-R1-0528 新版 8B 蒸馏旗舰，综合推理能力最强',
     sources: [
+      {
+        label: '魔搭国内源',
+        url: 'https://modelscope.cn/models/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/master/DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf',
+      },
       {
         label: 'HF 国内镜像',
         url: 'https://hf-mirror.com/unsloth/DeepSeek-R1-0528-Qwen3-8B-GGUF/resolve/main/DeepSeek-R1-0528-Qwen3-8B-Q4_K_M.gguf',

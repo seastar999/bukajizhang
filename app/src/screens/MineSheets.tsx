@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   AppState,
+  Easing,
   FlatList,
-  KeyboardAvoidingView,
+  Keyboard,
   Linking,
   Modal,
   Platform,
@@ -1058,9 +1060,47 @@ function NameEditContent({
   const t = useTheme();
   const { setProfile } = useStore();
   const [nameDraft, setNameDraft] = useState(() => initialName || '我的账本');
-  const [nameFocused, setNameFocused] = useState(false);
+  const [nameFocused, setNameFocused] = useState(true);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const cardShiftY = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const subShow = Keyboard.addListener(showEvent, (e) => {
+      const kbH = e.endCoordinates?.height ?? 0;
+      const targetY = -Math.round(kbH * 0.45);
+      Animated.timing(cardShiftY, {
+        toValue: targetY,
+        duration: typeof e.duration === 'number' && e.duration > 0 ? e.duration : 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+    const subHide = Keyboard.addListener(hideEvent, (e) => {
+      Animated.timing(cardShiftY, {
+        toValue: 0,
+        duration: typeof e.duration === 'number' && e.duration > 0 ? e.duration : 200,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+
+    const focusTimer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 60);
+
+    return () => {
+      clearTimeout(focusTimer);
+      subShow.remove();
+      subHide.remove();
+      cardShiftY.stopAnimation();
+    };
+  }, [cardShiftY]);
 
   const handleClose = useCallback(() => {
+    Keyboard.dismiss();
     setNameFocused(false);
     onClose();
   }, [onClose]);
@@ -1071,24 +1111,28 @@ function NameEditContent({
       Alert.alert('请输入昵称', '账本昵称不能为空，或点击「恢复默认」。');
       return;
     }
+    Keyboard.dismiss();
     setProfile({ name: clean });
     setNameFocused(false);
     onClose();
   }, [nameDraft, setProfile, onClose]);
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <View
       style={[
         sheetStyles.nameModalBackdrop,
         { backgroundColor: t.isDark ? 'rgba(0,0,0,0.52)' : 'rgba(0,0,0,0.28)' },
       ]}
     >
       <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
-      <View
+      <Animated.View
         style={[
           sheetStyles.nameModalCard,
-          { backgroundColor: t.surface, borderColor: t.cardBorder },
+          {
+            backgroundColor: t.surface,
+            borderColor: t.cardBorder,
+            transform: [{ translateY: cardShiftY }],
+          },
         ]}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -1105,11 +1149,12 @@ function NameEditContent({
             sheetStyles.nameInputBox,
             {
               backgroundColor: nameFocused ? t.surface : t.fill,
-              borderColor: nameFocused ? t.accent : 'transparent',
+              borderColor: nameFocused ? t.accent : t.cardBorder,
             },
           ]}
         >
           <TextInput
+            ref={inputRef}
             value={nameDraft}
             onChangeText={setNameDraft}
             onFocus={() => setNameFocused(true)}
@@ -1117,7 +1162,6 @@ function NameEditContent({
             placeholder="输入你的账本昵称"
             placeholderTextColor={t.text3}
             maxLength={16}
-            autoFocus
             returnKeyType="done"
             onSubmitEditing={saveProfileName}
             style={[sheetStyles.nameInput, { color: t.text }]}
@@ -1141,8 +1185,8 @@ function NameEditContent({
         </View>
 
         <PrimaryButton label="保存昵称" onPress={saveProfileName} flat />
-      </View>
-    </KeyboardAvoidingView>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -2433,20 +2477,31 @@ function ModelManagerContent({
   const downloadingModelId = downloadProg?.modelId ?? null;
   const isBusy = Boolean(downloadProg) || importingModel;
 
+  const downloadingModel = useMemo(
+    () =>
+      downloadingModelId
+        ? installedModels.find((m) => m.id === downloadingModelId) ?? null
+        : null,
+    [installedModels, downloadingModelId]
+  );
+
+  const showInlineDownloadPill = Boolean(
+    downloadProg &&
+      downloadingModel &&
+      modelFamilyFilter !== 'all' &&
+      modelFamilyFilter !== downloadingModel.family
+  );
+
   const filteredModels = useMemo(
     () =>
       installedModels
-        .filter((m) =>
-          modelFamilyFilter === 'all'
-            ? true
-            : m.family === modelFamilyFilter || downloadingModelId === m.id
-        )
+        .filter((m) => (modelFamilyFilter === 'all' ? true : m.family === modelFamilyFilter))
         .sort((a, b) => {
           const sa = a.expectedBytes || a.sizeBytes || 0;
           const sb = b.expectedBytes || b.sizeBytes || 0;
           return sa - sb;
         }),
-    [installedModels, modelFamilyFilter, downloadingModelId]
+    [installedModels, modelFamilyFilter]
   );
 
   return (
@@ -2490,12 +2545,12 @@ function ModelManagerContent({
         />
       </View>
 
-      {/* 模型家族筛选 */}
-      <View style={{ marginTop: 10, flexShrink: 0 }}>
+      {/* 模型家族筛选 + 跨标签下载进度胶囊 */}
+      <View style={sheetStyles.familyBarRow}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={{ flexGrow: 0 }}
+          style={{ flex: 1, flexGrow: 1 }}
           contentContainerStyle={{ gap: 6, alignItems: 'center', paddingVertical: 2 }}
         >
           {familyOptions.map((fam) => {
@@ -2526,6 +2581,32 @@ function ModelManagerContent({
             );
           })}
         </ScrollView>
+
+        {showInlineDownloadPill && downloadProg && downloadingModel ? (
+          <SpringPressable
+            onPress={() => setModelFamilyFilter(downloadingModel.family)}
+            scaleTo={0.94}
+            style={{ flexShrink: 0 }}
+          >
+            <View
+              style={[
+                sheetStyles.familyDownloadPill,
+                {
+                  backgroundColor: t.accent + '16',
+                  borderColor: t.accent + '30',
+                },
+              ]}
+            >
+              <TodayPulseDot color={t.accent} />
+              <Text
+                style={[sheetStyles.familyDownloadText, { color: t.accent }]}
+                numberOfLines={1}
+              >
+                {Math.max(0, Math.min(100, Math.round((downloadProg.progress || 0) * 100)))}%
+              </Text>
+            </View>
+          </SpringPressable>
+        ) : null}
       </View>
 
       {downloadErr ? (
@@ -3632,10 +3713,31 @@ const sheetStyles = StyleSheet.create({
     justifyContent: 'space-between',
     flexShrink: 0,
   },
+  familyBarRow: {
+    marginTop: 10,
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   familyPill: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 99,
+  },
+  familyDownloadPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  familyDownloadText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   downloadErrBox: {
     marginTop: 10,

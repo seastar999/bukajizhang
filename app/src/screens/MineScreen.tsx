@@ -1315,7 +1315,7 @@ const styles = StyleSheet.create({
   },
   appearModeSeg: {
     flex: 1,
-    maxWidth: 236,
+    minWidth: 0,
   },
   appearRailWrap: {
     flex: 1,
@@ -1335,7 +1335,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingVertical: 2,
-    paddingLeft: 2,
+    paddingLeft: 0,
     paddingRight: 22,
   },
   swatchRing: {
@@ -1356,7 +1356,7 @@ const styles = StyleSheet.create({
   appIconScrollContent: {
     gap: 6,
     paddingVertical: 2,
-    paddingLeft: 2,
+    paddingLeft: 0,
     paddingRight: 22,
   },
   appIconPressable: {
