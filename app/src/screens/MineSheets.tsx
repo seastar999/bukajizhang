@@ -62,6 +62,7 @@ import {
   importLlmModelFromUri,
   InstalledLlmModel,
   listInstalledLlmModels,
+  LLM_MODELS,
   LlmModelFamily,
   ModelDownloadProgress,
   setActiveLlmModel,
@@ -2477,19 +2478,18 @@ function ModelManagerContent({
   const downloadingModelId = downloadProg?.modelId ?? null;
   const isBusy = Boolean(downloadProg) || importingModel;
 
-  const downloadingModel = useMemo(
-    () =>
-      downloadingModelId
-        ? installedModels.find((m) => m.id === downloadingModelId) ?? null
-        : null,
-    [installedModels, downloadingModelId]
-  );
+  const downloadingFamily = useMemo<LlmModelFamily | null>(() => {
+    if (!downloadingModelId) return null;
+    const hit = installedModels.find((m) => m.id === downloadingModelId);
+    if (hit) return hit.family;
+    return LLM_MODELS.find((m) => m.id === downloadingModelId)?.family ?? null;
+  }, [installedModels, downloadingModelId]);
 
   const showInlineDownloadPill = Boolean(
     downloadProg &&
-      downloadingModel &&
+      downloadingFamily &&
       modelFamilyFilter !== 'all' &&
-      modelFamilyFilter !== downloadingModel.family
+      modelFamilyFilter !== downloadingFamily
   );
 
   const filteredModels = useMemo(
@@ -2550,7 +2550,7 @@ function ModelManagerContent({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={{ flex: 1, flexGrow: 1 }}
+          style={{ flex: 1, flexGrow: 1, minWidth: 0 }}
           contentContainerStyle={{ gap: 6, alignItems: 'center', paddingVertical: 2 }}
         >
           {familyOptions.map((fam) => {
@@ -2582,9 +2582,9 @@ function ModelManagerContent({
           })}
         </ScrollView>
 
-        {showInlineDownloadPill && downloadProg && downloadingModel ? (
+        {showInlineDownloadPill && downloadProg && downloadingFamily ? (
           <SpringPressable
-            onPress={() => setModelFamilyFilter(downloadingModel.family)}
+            onPress={() => setModelFamilyFilter(downloadingFamily)}
             scaleTo={0.94}
             style={{ flexShrink: 0 }}
           >

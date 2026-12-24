@@ -202,7 +202,7 @@ export const LLM_MODELS: readonly LlmModelOption[] = [
   {
     id: 'deepseek-r1-0528-qwen3-8b-ud-iq2_xxs',
     family: 'deepseek',
-    name: 'DeepSeek-R1-0528-8B (UD-IQ2_XXS)',
+    name: 'DeepSeek-R1-8B (IQ2_XXS)',
     tierLabel: '8B 轻量',
     filename: 'DeepSeek-R1-0528-Qwen3-8B-UD-IQ2_XXS.gguf',
     sizeLabel: '约 2.60 GB',
@@ -228,7 +228,7 @@ export const LLM_MODELS: readonly LlmModelOption[] = [
   {
     id: 'deepseek-r1-0528-qwen3-8b-q2_k',
     family: 'deepseek',
-    name: 'DeepSeek-R1-0528-8B (Q2_K)',
+    name: 'DeepSeek-R1-8B (Q2_K)',
     tierLabel: '8B 均衡',
     filename: 'DeepSeek-R1-0528-Qwen3-8B-Q2_K.gguf',
     sizeLabel: '约 3.28 GB',
@@ -781,8 +781,12 @@ const FALLBACK_MODEL_ORDER = [
   'qwen3-4b-q4_k_m',
   'hunyuan-4b-q4_k_m',
   'qwen3-4b-q6_k',
+  'deepseek-r1-0528-qwen3-8b-q2_k',
+  'deepseek-r1-0528-qwen3-8b-ud-iq2_xxs',
+  'deepseek-r1-qwen-7b-q3_k_m',
   'qwen3-1.7b-q4_k_m',
   'hunyuan-1.8b-q4_k_m',
+  'deepseek-r1-qwen-1.5b-q8_0',
   'deepseek-r1-qwen-1.5b-q4_k_m',
   'qwen3-0.6b-q8_0',
 ] as const;

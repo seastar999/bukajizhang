@@ -1354,13 +1354,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   appIconScrollContent: {
-    gap: 6,
+    gap: 10,
     paddingVertical: 2,
     paddingLeft: 0,
     paddingRight: 22,
   },
   appIconPressable: {
-    width: 54,
+    width: 48,
     alignItems: 'center',
   },
   appIconRing: {
