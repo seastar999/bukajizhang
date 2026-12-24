@@ -2215,8 +2215,13 @@ const ParseRulesShowcase = React.memo(function ParseRulesShowcase({
               <Text style={{ fontSize: 16, fontWeight: '700', color: t.text, letterSpacing: -0.2 }} numberOfLines={1}>
                 智能解析引擎
               </Text>
-              <Text style={{ fontSize: 11.5, color: t.text3, marginTop: 2 }} numberOfLines={1}>
-                本地规则与模型协同，越记越准
+              <Text
+                style={{ fontSize: 11.5, color: t.text3, marginTop: 2 }}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.9}
+              >
+                规则与模型协同进化
               </Text>
             </View>
           </View>

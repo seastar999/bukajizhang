@@ -10,20 +10,25 @@ import React, {
 import {
   Alert,
   Animated,
+  Dimensions,
+  Easing,
   FlatList,
   Keyboard,
   Linking,
+  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { BlurView } from 'expo-blur';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -86,10 +91,25 @@ type ChatMessage = {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  thinkingText?: string;
+  thinkingMs?: number;
   card?: AssistantCardData;
   streaming?: boolean;
   usedOfflineLlm?: boolean;
   createdAt: number;
+};
+
+type BubbleAnchor = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+type MessageMenuState = {
+  role: 'user' | 'assistant';
+  text: string;
+  anchor: BubbleAnchor;
 };
 
 type ChatSession = {
@@ -213,6 +233,8 @@ export function AIScreen() {
   const [expandAllHistory, setExpandAllHistory] = useState(false);
   const [showRecurringSheet, setShowRecurringSheet] = useState(false);
   const [showBatchClassify, setShowBatchClassify] = useState(false);
+  const [messageMenu, setMessageMenu] = useState<MessageMenuState | null>(null);
+  const [selectTextContent, setSelectTextContent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [addedRuleKeys, setAddedRuleKeys] = useState<Record<string, boolean>>({});
   const [copyToast, setCopyToast] = useState<string | null>(null);
@@ -1007,21 +1029,44 @@ export function AIScreen() {
     [showCopyToast]
   );
 
-  const handleLongPressUserBubble = useCallback(
-    (text: string) => {
+  const handleOpenMessageMenu = useCallback(
+    (role: 'user' | 'assistant', text: string, anchor: BubbleAnchor) => {
       const clean = (text ?? '').trim();
       if (!clean) return;
-      Alert.alert('消息操作', undefined, [
-        { text: '复制文字', onPress: () => void handleCopyMessageText(clean) },
-        {
-          text: '填入输入框编辑',
-          onPress: () => composerRef.current?.setDraftAndFocus(clean),
-        },
-        { text: '取消', style: 'cancel' },
-      ]);
+      Keyboard.dismiss();
+      setMessageMenu({ role, text: clean, anchor });
+    },
+    []
+  );
+
+  const handleCloseMessageMenu = useCallback(() => {
+    setMessageMenu(null);
+  }, []);
+
+  const handleMenuEdit = useCallback((text: string) => {
+    setMessageMenu(null);
+    composerRef.current?.setDraftAndFocus(text);
+  }, []);
+
+  const handleMenuCopy = useCallback(
+    (text: string) => {
+      setMessageMenu(null);
+      void handleCopyMessageText(text);
     },
     [handleCopyMessageText]
   );
+
+  const handleMenuSelectText = useCallback((text: string) => {
+    setMessageMenu(null);
+    setSelectTextContent(text);
+  }, []);
+
+  const handleMenuShare = useCallback((text: string) => {
+    setMessageMenu(null);
+    void Share.share({ message: text }).catch(() => {
+      /* 忽略取消 */
+    });
+  }, []);
 
   const handleConfirmAutoSweep = useCallback(
     (msgId: string, card: AutoSweepActionCardData, mode: 'sweep' | 'alias') => {
@@ -1326,6 +1371,18 @@ export function AIScreen() {
           temperature: 0.4,
           thinking: false,
           signal,
+          onThinking: (thinkingText, elapsedMs) => {
+            if (signal.cancelled) return;
+            updateAssistantMsg(
+              assistantId,
+              (m) => ({
+                ...m,
+                thinkingText: thinkingText.slice(0, 2400),
+                thinkingMs: elapsedMs,
+              }),
+              'bump'
+            );
+          },
           onToken: (visible) => {
             if (signal.cancelled) return;
             updateAssistantMsg(assistantId, (m) => ({ ...m, text: visible }), 'bump');
@@ -1340,6 +1397,8 @@ export function AIScreen() {
             ...m,
             streaming: false,
             text: chatRes.ok ? chatRes.text : activePlan.fallbackReply,
+            thinkingText: chatRes.ok ? chatRes.thinkingText?.slice(0, 2400) : undefined,
+            thinkingMs: chatRes.ok ? chatRes.thinkingMs : undefined,
           }),
           'bump'
         );
@@ -1435,7 +1494,7 @@ export function AIScreen() {
           onConfirmAutoSweep={handleConfirmAutoSweep}
           onConfirmRuleAction={handleConfirmRuleAction}
           onCopyText={handleCopyMessageText}
-          onLongPressUser={handleLongPressUserBubble}
+          onOpenMenu={handleOpenMessageMenu}
         />
       );
     },
@@ -1460,7 +1519,7 @@ export function AIScreen() {
       handleConfirmAutoSweep,
       handleConfirmRuleAction,
       handleCopyMessageText,
-      handleLongPressUserBubble,
+      handleOpenMessageMenu,
     ]
   );
 
@@ -1682,7 +1741,12 @@ export function AIScreen() {
         ref={composerRef}
         hasMessages={messages.length > 0}
         busy={busy}
-        modalOpen={showRecurringSheet || showBatchClassify}
+        modalOpen={
+          showRecurringSheet ||
+          showBatchClassify ||
+          Boolean(messageMenu) ||
+          Boolean(selectTextContent)
+        }
         insetsBottom={insets.bottom}
         onSend={sendMessage}
         onCancel={cancelRunning}
@@ -1694,6 +1758,24 @@ export function AIScreen() {
         visible={showBatchClassify}
         onClose={closeBatchClassify}
         onCompleted={handleBatchCompleted}
+      />
+      <MessageContextMenu
+        menu={messageMenu}
+        insetsTop={insets.top}
+        insetsBottom={insets.bottom}
+        onClose={handleCloseMessageMenu}
+        onEdit={handleMenuEdit}
+        onCopy={handleMenuCopy}
+        onSelectText={handleMenuSelectText}
+        onShare={handleMenuShare}
+      />
+      <SelectTextModal
+        text={selectTextContent}
+        onClose={() => setSelectTextContent(null)}
+        onCopyAll={(txt) => {
+          setSelectTextContent(null);
+          void handleCopyMessageText(txt);
+        }}
       />
 
       {copyToast ? (
@@ -2123,7 +2205,7 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
   onConfirmAutoSweep,
   onConfirmRuleAction,
   onCopyText,
-  onLongPressUser,
+  onOpenMenu,
 }: {
   msg: ChatMessage;
   isFresh: boolean;
@@ -2165,10 +2247,13 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
   ) => void;
   onConfirmRuleAction: (msgId: string, card: RuleActionCardData) => void;
   onCopyText: (text: string) => void;
-  onLongPressUser: (text: string) => void;
+  onOpenMenu: (role: 'user' | 'assistant', text: string, anchor: BubbleAnchor) => void;
 }) {
   const t = useTheme();
   const card = msg.card;
+  const userBubbleRef = useRef<React.ComponentRef<typeof View>>(null);
+  const assistantTextRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [thinkingExpanded, setThinkingExpanded] = useState(false);
 
   const handleCleanDup = useCallback(
     (groupKey: string, txnIds: string[], merchant: string) =>
@@ -2248,12 +2333,33 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
     }
   }, [msg.id, card, onConfirmRuleAction]);
 
-  const handleUserLongPress = useCallback(
-    () => onLongPressUser(msg.text),
-    [msg.text, onLongPressUser]
-  );
+  const handleUserLongPress = useCallback(() => {
+    const clean = (msg.text ?? '').trim();
+    if (!clean) return;
+    if (userBubbleRef.current?.measureInWindow) {
+      userBubbleRef.current.measureInWindow((x, y, width, height) => {
+        onOpenMenu('user', clean, { x, y, width, height });
+      });
+    } else {
+      const win = Dimensions.get('window');
+      onOpenMenu('user', clean, { x: win.width - 140, y: win.height * 0.4, width: 120, height: 40 });
+    }
+  }, [msg.text, onOpenMenu]);
 
-  const handleAssistantLongPress = useCallback(
+  const handleAssistantLongPress = useCallback(() => {
+    const clean = (msg.text ?? '').trim();
+    if (!clean || msg.streaming) return;
+    if (assistantTextRef.current?.measureInWindow) {
+      assistantTextRef.current.measureInWindow((x, y, width, height) => {
+        onOpenMenu('assistant', clean, { x, y, width, height });
+      });
+    } else {
+      const win = Dimensions.get('window');
+      onOpenMenu('assistant', clean, { x: 20, y: win.height * 0.4, width: 240, height: 80 });
+    }
+  }, [msg.text, msg.streaming, onOpenMenu]);
+
+  const handleQuickCopy = useCallback(
     () => onCopyText(msg.text),
     [msg.text, onCopyText]
   );
@@ -2266,8 +2372,12 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
         durationMs={210}
         style={styles.userMsgWrap}
       >
-        <Pressable onLongPress={handleUserLongPress} delayLongPress={320}>
-          <View style={[styles.userBubble, { backgroundColor: t.accent }]}>
+        <Pressable onLongPress={handleUserLongPress} delayLongPress={280}>
+          <View
+            ref={userBubbleRef}
+            collapsable={false}
+            style={[styles.userBubble, { backgroundColor: t.accent }]}
+          >
             <Text style={styles.userBubbleText}>
               {msg.text}
             </Text>
@@ -2345,17 +2455,54 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
         {msg.streaming && !msg.text ? (
           <View style={styles.thinkingRow}>
             <ThinkingDots color={t.accent} size={5} gap={4} />
-            <Text style={[styles.thinkingText, { color: t.text3 }]}>离线 AI 正在分析…</Text>
+            <Text style={[styles.thinkingText, { color: t.text3 }]}>
+              {msg.thinkingText
+                ? `离线 AI 正在思考…（${Math.max(1, Math.round((msg.thinkingMs ?? 1000) / 1000))} 秒）`
+                : '离线 AI 正在分析…'}
+            </Text>
           </View>
         ) : msg.text ? (
-          <View>
-            <Text selectable style={[styles.assistantText, { color: t.text }]}>
-              {msg.text}
-            </Text>
+          <View ref={assistantTextRef} collapsable={false}>
+            {msg.thinkingText ? (
+              <View style={styles.thoughtWrap}>
+                <Pressable
+                  onPress={() => setThinkingExpanded((v) => !v)}
+                  hitSlop={6}
+                  style={styles.thoughtToggleRow}
+                >
+                  <Text style={[styles.thoughtToggleText, { color: t.text3 }]}>
+                    已思考
+                    {msg.thinkingMs
+                      ? `（用时 ${Math.max(1, Math.round(msg.thinkingMs / 1000))} 秒）`
+                      : ''}
+                  </Text>
+                  <AnimatedRotateChevron open={thinkingExpanded} size={13} color={t.text3} />
+                </Pressable>
+                {thinkingExpanded ? (
+                  <View
+                    style={[
+                      styles.thoughtBox,
+                      { borderLeftColor: t.cardBorder, backgroundColor: t.fill },
+                    ]}
+                  >
+                    <Text style={[styles.thoughtBodyText, { color: t.text3 }]}>
+                      {msg.thinkingText}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            <Pressable onLongPress={handleAssistantLongPress} delayLongPress={280}>
+              <Text style={[styles.assistantText, { color: t.text }]}>
+                {msg.text}
+              </Text>
+            </Pressable>
+
             {!msg.streaming ? (
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 6 }}>
                 <Pressable
-                  onPress={handleAssistantLongPress}
+                  onPress={handleQuickCopy}
                   hitSlop={8}
                   style={{
                     flexDirection: 'row',
@@ -4252,4 +4399,352 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  thoughtWrap: {
+    marginBottom: 8,
+  },
+  thoughtToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    paddingVertical: 2,
+  },
+  thoughtToggleText: {
+    fontSize: 12,
+    fontWeight: '500',
+    fontVariant: ['tabular-nums'],
+  },
+  thoughtBox: {
+    marginTop: 6,
+    borderLeftWidth: 2,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  thoughtBodyText: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  ctxBackdrop: {
+    flex: 1,
+  },
+  ctxMenuWrap: {
+    position: 'absolute',
+    width: 176,
+    borderRadius: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 24,
+    elevation: 12,
+  },
+  ctxMenuClip: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  ctxMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    height: 46,
+  },
+  ctxMenuLabel: {
+    fontSize: 15,
+    fontWeight: '500',
+  },
+  selectBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 22,
+  },
+  selectCard: {
+    width: '100%',
+    maxWidth: 380,
+    maxHeight: '72%',
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    padding: 16,
+  },
+  selectHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  selectHint: {
+    fontSize: 11.5,
+    marginBottom: 10,
+  },
+  selectScroll: {
+    maxHeight: 340,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  selectTextInput: {
+    fontSize: 14.5,
+    lineHeight: 22,
+    padding: 0,
+  },
+  selectFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 12,
+  },
+  selectCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
+  },
+});
+
+// ============================================================
+// 毛玻璃长按悬浮菜单 + 自由划词选择浮层
+// ============================================================
+
+const MessageContextMenu = React.memo(function MessageContextMenu({
+  menu,
+  insetsTop,
+  insetsBottom,
+  onClose,
+  onEdit,
+  onCopy,
+  onSelectText,
+  onShare,
+}: {
+  menu: MessageMenuState | null;
+  insetsTop: number;
+  insetsBottom: number;
+  onClose: () => void;
+  onEdit: (text: string) => void;
+  onCopy: (text: string) => void;
+  onSelectText: (text: string) => void;
+  onShare: (text: string) => void;
+}) {
+  const t = useTheme();
+  const anim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!menu) return;
+    anim.setValue(0);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+    return () => anim.stopAnimation();
+  }, [menu, anim]);
+
+  if (!menu) return null;
+
+  const items: Array<{
+    key: string;
+    icon: string;
+    label: string;
+    onPress: () => void;
+  }> =
+    menu.role === 'user'
+      ? [
+          { key: 'edit', icon: 'create-outline', label: '修改', onPress: () => onEdit(menu.text) },
+          { key: 'copy', icon: 'copy-outline', label: '复制', onPress: () => onCopy(menu.text) },
+          {
+            key: 'select',
+            icon: 'scan-outline',
+            label: '选择文本',
+            onPress: () => onSelectText(menu.text),
+          },
+          {
+            key: 'share',
+            icon: 'arrow-redo-outline',
+            label: '分享',
+            onPress: () => onShare(menu.text),
+          },
+        ]
+      : [
+          { key: 'copy', icon: 'copy-outline', label: '复制', onPress: () => onCopy(menu.text) },
+          {
+            key: 'select',
+            icon: 'scan-outline',
+            label: '选择文本',
+            onPress: () => onSelectText(menu.text),
+          },
+          {
+            key: 'share',
+            icon: 'arrow-redo-outline',
+            label: '分享',
+            onPress: () => onShare(menu.text),
+          },
+        ];
+
+  const win = Dimensions.get('window');
+  const menuW = 176;
+  const menuH = items.length * 46 + 4;
+  const padX = 16;
+  const rawLeft =
+    menu.role === 'user'
+      ? menu.anchor.x + menu.anchor.width - menuW
+      : menu.anchor.x;
+  const left = Math.max(padX, Math.min(win.width - menuW - padX, rawLeft));
+
+  const minTop = insetsTop + 14;
+  const maxTop = win.height - insetsBottom - menuH - 20;
+  const preferAbove = menu.anchor.y - menuH - 10;
+  const preferBelow = menu.anchor.y + menu.anchor.height + 10;
+  const top =
+    preferAbove >= minTop
+      ? Math.min(maxTop, preferAbove)
+      : Math.max(minTop, Math.min(maxTop, preferBelow));
+
+  const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
+  const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
+
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onClose}>
+      <Pressable
+        style={[
+          styles.ctxBackdrop,
+          { backgroundColor: t.isDark ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.06)' },
+        ]}
+        onPress={onClose}
+      >
+        <Animated.View
+          style={[
+            styles.ctxMenuWrap,
+            {
+              left,
+              top,
+              opacity: anim,
+              transform: [{ translateY }, { scale }],
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.ctxMenuClip,
+              {
+                borderColor: t.isDark ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.78)',
+                backgroundColor: t.isDark
+                  ? 'rgba(34,34,38,0.86)'
+                  : 'rgba(255,255,255,0.84)',
+              },
+            ]}
+          >
+            {Platform.OS === 'ios' ? (
+              <BlurView
+                intensity={70}
+                tint={t.isDark ? 'dark' : 'light'}
+                style={StyleSheet.absoluteFill}
+              />
+            ) : null}
+            {items.map((item, idx) => (
+              <View key={item.key}>
+                {idx > 0 ? (
+                  <View
+                    style={{
+                      height: StyleSheet.hairlineWidth,
+                      backgroundColor: t.isDark
+                        ? 'rgba(255,255,255,0.10)'
+                        : 'rgba(0,0,0,0.06)',
+                      marginHorizontal: 14,
+                    }}
+                  />
+                ) : null}
+                <Pressable
+                  onPress={item.onPress}
+                  style={({ pressed }) => [
+                    styles.ctxMenuItem,
+                    pressed
+                      ? {
+                          backgroundColor: t.isDark
+                            ? 'rgba(255,255,255,0.08)'
+                            : 'rgba(0,0,0,0.05)',
+                        }
+                      : null,
+                  ]}
+                >
+                  <Ionicons name={item.icon as any} size={18} color={t.text} />
+                  <Text style={[styles.ctxMenuLabel, { color: t.text }]}>{item.label}</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        </Animated.View>
+      </Pressable>
+    </Modal>
+  );
+});
+
+const SelectTextModal = React.memo(function SelectTextModal({
+  text,
+  onClose,
+  onCopyAll,
+}: {
+  text: string | null;
+  onClose: () => void;
+  onCopyAll: (text: string) => void;
+}) {
+  const t = useTheme();
+  if (!text) return null;
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View
+        style={[
+          styles.selectBackdrop,
+          { backgroundColor: t.isDark ? 'rgba(0,0,0,0.56)' : 'rgba(0,0,0,0.28)' },
+        ]}
+      >
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.selectCard,
+            { backgroundColor: t.surface, borderColor: t.cardBorder },
+          ]}
+        >
+          <View style={styles.selectHeader}>
+            <Text style={{ fontSize: 15.5, fontWeight: '700', color: t.text }}>选择文本</Text>
+            <SpringPressable onPress={onClose} hitSlop={10} scaleTo={0.9}>
+              <Ionicons name="close" size={20} color={t.text3} />
+            </SpringPressable>
+          </View>
+          <Text style={[styles.selectHint, { color: t.text3 }]}>
+            长按下方文字即可自由拖选需要的部分
+          </Text>
+          <ScrollView
+            style={[styles.selectScroll, { backgroundColor: t.fill }]}
+            showsVerticalScrollIndicator={false}
+          >
+            {Platform.OS === 'ios' ? (
+              <TextInput
+                value={text}
+                editable={false}
+                multiline
+                scrollEnabled={false}
+                style={[styles.selectTextInput, { color: t.text }]}
+              />
+            ) : (
+              <Text selectable style={[styles.selectTextInput, { color: t.text }]}>
+                {text}
+              </Text>
+            )}
+          </ScrollView>
+          <View style={styles.selectFooter}>
+            <SpringPressable onPress={() => onCopyAll(text)} scaleTo={0.95}>
+              <View style={[styles.selectCopyBtn, { backgroundColor: t.accent }]}>
+                <Ionicons name="copy-outline" size={14} color="#fff" />
+                <Text style={{ fontSize: 13, fontWeight: '600', color: '#fff' }}>复制全文</Text>
+              </View>
+            </SpringPressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
 });

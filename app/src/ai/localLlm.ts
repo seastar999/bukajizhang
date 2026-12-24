@@ -1619,19 +1619,54 @@ export type LlmChatMessage = {
   content: string;
 };
 
-function stripThinkBlocks(text: string): string {
-  const cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, '');
-  const openIdx = cleaned.toLowerCase().indexOf('<think>');
-  if (openIdx >= 0) {
-    return cleaned.slice(0, openIdx).trim();
+export function splitChatOutput(
+  text: string,
+  isReasoningTemplate = false
+): { content: string; thinking: string } {
+  const raw = text || '';
+  if (!raw) return { content: '', thinking: '' };
+
+  const lower = raw.toLowerCase();
+  const closeTag = '</think>';
+  const openTag = '<think>';
+  const lastCloseIdx = lower.lastIndexOf(closeTag);
+
+  if (lastCloseIdx >= 0) {
+    const beforeClose = raw.slice(0, lastCloseIdx);
+    const afterClose = raw.slice(lastCloseIdx + closeTag.length);
+    const thinking = beforeClose.replace(/<\/?think>/gi, '').trim();
+    const openInAfter = afterClose.toLowerCase().indexOf(openTag);
+    const content = (openInAfter >= 0 ? afterClose.slice(0, openInAfter) : afterClose)
+      .replace(/<\/?think>/gi, '')
+      .trim();
+    return { content, thinking };
   }
-  return cleaned.trim();
+
+  const openIdx = lower.indexOf(openTag);
+  if (openIdx >= 0) {
+    return {
+      content: raw.slice(0, openIdx).trim(),
+      thinking: raw.slice(openIdx + openTag.length).trim(),
+    };
+  }
+
+  // DeepSeek-R1 等推理模型对话模板会在 prompt 末尾自动注入 <think>\n，
+  // 生成结果在尚未输出 </think> 前全属于内部思考，绝不能直接回显为正式回复。
+  if (isReasoningTemplate) {
+    return { content: '', thinking: raw.trim() };
+  }
+
+  return { content: raw.trim(), thinking: '' };
+}
+
+function stripThinkBlocks(text: string, isReasoningTemplate = false): string {
+  return splitChatOutput(text, isReasoningTemplate).content;
 }
 
 /**
  * 本地离线对话流式通道：
  * 用于「咘咔 AI」自然语言查账点评、消费复盘与自由问答；
- * 默认关闭深度思考开关以确保 1–3 秒流畅响应，并内置安全中断与全回调异常隔离。
+ * 支持将 DeepSeek-R1 等推理模型的思考过程与正式回答彻底分离，内置安全中断与全回调异常隔离。
  */
 export async function completeChatStream(opts: {
   messages: LlmChatMessage[];
@@ -1639,9 +1674,16 @@ export async function completeChatStream(opts: {
   temperature?: number;
   thinking?: boolean;
   onToken?: (visibleText: string) => void;
+  onThinking?: (thinkingText: string, elapsedMs: number) => void;
   signal?: { cancelled: boolean };
-}): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  const run = async (): Promise<{ ok: true; text: string } | { ok: false; error: string }> => {
+}): Promise<
+  | { ok: true; text: string; thinkingText?: string; thinkingMs?: number }
+  | { ok: false; error: string }
+> {
+  const run = async (): Promise<
+    | { ok: true; text: string; thinkingText?: string; thinkingMs?: number }
+    | { ok: false; error: string }
+  > => {
     if (opts.signal?.cancelled) {
       return { ok: false, error: '已取消' };
     }
@@ -1649,12 +1691,19 @@ export async function completeChatStream(opts: {
     let rawChunks = '';
     let lastEmit = 0;
     let lastVisible = '';
+    let lastThinking = '';
+    let thinkingStartAt = 0;
+    let thinkingEndAt = 0;
     try {
       const ctx = await getOrInitContext();
       if (opts.signal?.cancelled) {
         return { ok: false, error: '已取消' };
       }
-      const supportsThinkingToggle = loadedModelFamily !== 'deepseek';
+      const isDeepSeekReasoning = loadedModelFamily === 'deepseek';
+      const supportsThinkingToggle = !isDeepSeekReasoning;
+      const effectiveMaxTokens = isDeepSeekReasoning
+        ? Math.max(opts.maxTokens ?? 420, 768)
+        : (opts.maxTokens ?? 420);
       let stopRequested = false;
       const res = await ctx.completion(
         {
@@ -1668,7 +1717,7 @@ export async function completeChatStream(opts: {
                 },
               }
             : {}),
-          n_predict: opts.maxTokens ?? 420,
+          n_predict: effectiveMaxTokens,
           temperature: opts.temperature ?? 0.45,
         },
         (data) => {
@@ -1681,18 +1730,47 @@ export async function completeChatStream(opts: {
               return;
             }
             if (data.token) rawChunks += data.token;
-            if (!opts.onToken) return;
-            // 先做 80ms 时间节流再执行全量正则清洗与去重（含 <think> 阶段也受 80ms 约束，避免 O(N^2) 正则）
             const now = Date.now();
             if (now - lastEmit < 80) return;
             lastEmit = now;
-            const visible =
-              typeof data.content === 'string' && data.content.trim()
-                ? stripThinkBlocks(data.content)
-                : stripThinkBlocks(data.accumulated_text ?? rawChunks);
-            if (visible && visible !== lastVisible) {
-              lastVisible = visible;
-              opts.onToken(visible);
+
+            const hasStructuredRc =
+              typeof data.reasoning_content === 'string' && data.reasoning_content.trim().length > 0;
+            const hasStructuredContent =
+              typeof data.content === 'string' && data.content.trim().length > 0;
+
+            let visible = '';
+            let thinking = '';
+
+            if (hasStructuredRc || hasStructuredContent) {
+              thinking = hasStructuredRc
+                ? data.reasoning_content!.replace(/<\/?think>/gi, '').trim()
+                : '';
+              visible = hasStructuredContent
+                ? splitChatOutput(data.content!, false).content
+                : '';
+            } else {
+              const split = splitChatOutput(data.accumulated_text ?? rawChunks, isDeepSeekReasoning);
+              visible = split.content;
+              thinking = split.thinking;
+            }
+
+            if (thinking) {
+              if (!thinkingStartAt) thinkingStartAt = now;
+              if (thinking !== lastThinking) {
+                lastThinking = thinking;
+                if (!visible && opts.onThinking) {
+                  opts.onThinking(thinking, Math.max(1000, now - thinkingStartAt));
+                }
+              }
+            }
+
+            if (visible) {
+              if (thinkingStartAt && !thinkingEndAt) thinkingEndAt = now;
+              if (visible !== lastVisible) {
+                lastVisible = visible;
+                opts.onToken?.(visible);
+              }
             }
           } catch {
             // 严禁在 JSI 流式回调内向外抛未捕获异常
@@ -1703,7 +1781,22 @@ export async function completeChatStream(opts: {
       if (opts.signal?.cancelled) {
         return { ok: false, error: '已取消' };
       }
-      const finalText = stripThinkBlocks((res as any).content || res.text || rawChunks || '');
+
+      const resContent = typeof (res as any).content === 'string' ? (res as any).content : '';
+      const resReasoning =
+        typeof (res as any).reasoning_content === 'string'
+          ? (res as any).reasoning_content.replace(/<\/?think>/gi, '').trim()
+          : '';
+      const fallbackSplit = splitChatOutput(res.text || rawChunks || '', isDeepSeekReasoning);
+
+      const finalText = resContent.trim()
+        ? splitChatOutput(resContent, false).content
+        : fallbackSplit.content;
+      const finalThinking = (resReasoning || fallbackSplit.thinking || lastThinking).trim();
+      const thinkingMs = finalThinking
+        ? Math.max(1000, (thinkingEndAt || Date.now()) - (thinkingStartAt || Date.now() - 1000))
+        : undefined;
+
       if (opts.onToken && finalText && finalText !== lastVisible) {
         try {
           opts.onToken(finalText);
@@ -1712,9 +1805,13 @@ export async function completeChatStream(opts: {
         }
       }
       if (!finalText) {
-        return { ok: false, error: '模型本次未返回有效文本' };
+        return { ok: false, error: '模型本次思考未完成正式回复' };
       }
-      return { ok: true, text: finalText };
+      return {
+        ok: true,
+        text: finalText,
+        ...(finalThinking ? { thinkingText: finalThinking, thinkingMs } : {}),
+      };
     } catch (e: any) {
       if (opts.signal?.cancelled) {
         return { ok: false, error: '已取消' };

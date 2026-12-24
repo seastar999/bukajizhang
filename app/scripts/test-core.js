@@ -6407,6 +6407,79 @@ test('backup: 完整账本导出/恢复兼容新旧格式(bukajizhang/bukaijizha
   assert.strictEqual(parsedLegacy.summary.categoryCount, st.categories.length);
 });
 
+test('AI 对话：闲聊/身份问答不误触发资产卡片，且路由器拒绝幻觉工具调用', () => {
+  const assistant = loadTsModule('src/ai/ledgerAssistant.ts');
+  const seedMod = loadTsModule('src/seed.ts');
+  const st = seedMod.buildSeedState();
+  const snap = {
+    txns: [],
+    categories: st.categories,
+    accounts: [
+      { id: 'acc_wb', name: '微众银行', kind: 'asset', group: 'bank', icon: 'card', balance: 12800, openingBalance: 12800, sortIndex: 0 },
+    ],
+    rules: st.rules,
+    budgets: {},
+    categoryBudgets: {},
+    parseRules: [],
+    autoSweepRules: [],
+    recurringBills: [],
+  };
+
+  for (const q of ['你是谁', '你好', '你能做什么？', '谢谢']) {
+    const plan = assistant.planAssistantTurn(q, snap, Date.now());
+    assert.strictEqual(plan.intent, 'general_chat', `"${q}" should stay in general_chat`);
+    assert.strictEqual(plan.card, undefined, `"${q}" should not attach asset/stats card`);
+    assert.strictEqual(plan.routerPrompt, undefined, `"${q}" must skip LLM tool router`);
+    assert.strictEqual(
+      plan.llmUserPrompt.includes('12,800'),
+      false,
+      `"${q}" prompt should not inject user account balances`
+    );
+  }
+
+  // 即使小模型路由强行幻觉出 net_worth，护栏也必须拦截
+  const blocked = assistant.executeRoutedToolCall(
+    { tool: 'net_worth', normalizedQuery: '看看我现在的净资产' },
+    '你是谁',
+    snap,
+    Date.now()
+  );
+  assert.strictEqual(blocked, null, 'hallucinated net_worth on "你是谁" must be rejected');
+
+  // 真正询问余额的口语请求仍应正常通过
+  const allowed = assistant.executeRoutedToolCall(
+    { tool: 'net_worth', normalizedQuery: '看看我现在还有多少余额' },
+    '帮我瞄一眼卡里还剩多少余额',
+    snap,
+    Date.now()
+  );
+  assert.ok(allowed && allowed.intent === 'net_worth', 'genuine balance query should route to net_worth');
+});
+
+test('DeepSeek-R1 / Qwen3 思考链分离：绝不把未闭合或无开标签的思考独白泄露为正文', () => {
+  const localLlm = loadTsModule('src/ai/localLlm.ts');
+
+  // 1) DeepSeek-R1 模板自动带 <think>，尚未输出 </think> 前全部属于 thinking
+  const r1 = localLlm.splitChatOutput('好，我现在需要帮用户点评他的资产情况...', true);
+  assert.strictEqual(r1.content, '');
+  assert.ok(r1.thinking.includes('好，我现在需要帮用户点评'));
+
+  // 2) DeepSeek-R1 输出了 </think> 后，仅取 </think> 之后为正文
+  const r2 = localLlm.splitChatOutput('用户问我是谁，我应该介绍自己是咘咔AI。\n</think>\n你好！我是咘咔 AI。', true);
+  assert.strictEqual(r2.content, '你好！我是咘咔 AI。');
+  assert.ok(r2.thinking.includes('用户问我是谁'));
+
+  // 3) Qwen3 标准 <think>...</think> 分离
+  const r3 = localLlm.splitChatOutput('<think>先确认本月总额</think>\n本月共支出 ¥120.00。', false);
+  assert.strictEqual(r3.content, '本月共支出 ¥120.00。');
+  assert.strictEqual(r3.thinking, '先确认本月总额');
+
+  // 4) 普通非思考模型纯文本原样保留
+  const r4 = localLlm.splitChatOutput('你好！我是咘咔 AI。', false);
+  assert.strictEqual(r4.content, '你好！我是咘咔 AI。');
+  assert.strictEqual(r4.thinking, '');
+});
+
 // ---------- 汇总 ----------
 (async () => {
   for (const item of asyncTests) {

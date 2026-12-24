@@ -1923,6 +1923,38 @@ function parseNaturalRuleAction(
   return null;
 }
 
+/** 识别纯闲聊、打招呼或身份/能力询问（绝不走账本工具路由，也不硬塞资产明细） */
+function isChitchatOrIdentityQuery(query: string, accounts: Account[] = []): boolean {
+  const q = query.trim();
+  if (!q) return true;
+  if (hasLedgerIntentSignal(q, accounts)) return false;
+  if (
+    /^(?:你是谁|你是哪位|你叫什么(?:名字)?|你是啥|介绍一下你(?:自己)?|自我介绍|你好|您好|哈喽|嗨|hello|hi|hey|在吗|在不在|早上好|中午好|晚上好|早安|晚安|谢谢|感谢|多谢|辛苦了|再见|拜拜|你能做什么|你会什么|你可以做什么|你可以干嘛|你能干嘛|怎么用|使用帮助|帮助)[？?！!。，,\s~～]*$/i.test(
+      q
+    )
+  ) {
+    return true;
+  }
+  if (/^(?:你(?:是|叫|能|会|可以)|请问你(?:是|叫|能|会))/.test(q) && q.length <= 24) {
+    return true;
+  }
+  return false;
+}
+
+/** 原文是否包含与记账、账本查询、资产预算或规则配置相关的真实语义信号 */
+function hasLedgerIntentSignal(query: string, accounts: Account[] = []): boolean {
+  const q = query.trim();
+  if (!q) return false;
+  if (
+    /账单|账本|记账|记一笔|花(?:了|掉|费|钱)?|消费|支出|收入|挣|赚|工资|预算|净资产|总资产|资产|负债|欠款|余额|账户|银行卡|储蓄卡|信用卡|花呗|白条|零钱|微众|支付宝|微信|规则|分类|归类|互转|转账|转入|转出|自动转|报销|周期|固定|体检|重复|待分类|未分类|统计|复盘|排行|对比|环比|订阅|扣费|扣款|理财|存钱|省钱|明细|流水|多少钱|几笔|改一下|删掉|删除|最近|昨天|今天|前天|上周|本周|这周|上月|本月|这个月|今年|去年|\d/.test(
+      q
+    )
+  ) {
+    return true;
+  }
+  return accounts.some((a) => a.name.length >= 2 && q.includes(a.name));
+}
+
 /**
  * 执行双层路由结果：由离线模型识别出的工具名 + 标准问法，再次交由 100% 本地精确引擎生成真实卡片。
  */
@@ -1935,7 +1967,13 @@ export function executeRoutedToolCall(
   const tool = (routed.tool ?? 'none') as LlmRouteTool;
   if (tool === 'none') return null;
 
-  const q = (routed.normalizedQuery ?? '').trim() || originalQuery.trim();
+  const raw = originalQuery.trim();
+  // 防止小模型把纯闲聊/身份问题胡乱路由到账本工具
+  if (isChitchatOrIdentityQuery(raw, state.accounts) || !hasLedgerIntentSignal(raw, state.accounts)) {
+    return null;
+  }
+
+  const q = (routed.normalizedQuery ?? '').trim() || raw;
   const baseSystem = [
     '你是「咘咔 AI」，运行在用户 iPhone 本地离线环境中的私人记账助手。',
     '1. 只引用提供的真实数据，绝不编造任何未给出的金额、商户或记录。',
@@ -1944,6 +1982,9 @@ export function executeRoutedToolCall(
   ].join('\n');
 
   if (tool === 'month_compare') {
+    if (!/对比|环比|比上|多花|少花|变化|订阅|隐形|扣费|扣款|自动扣|连续|涨|降|差异|背刺/.test(raw)) {
+      return null;
+    }
     const cmp = buildMonthCompareCard(state, now);
     return {
       intent: 'month_compare',
@@ -1954,12 +1995,27 @@ export function executeRoutedToolCall(
     };
   }
   if (tool === 'audit') {
+    if (!/体检|待分类|未分类|重复|乱|检查|整理|清理|异常|排查/.test(raw)) {
+      return null;
+    }
     return planAssistantTurn('帮我体检一下账本和规则，排查待分类或重复账单', state, now);
   }
   if (tool === 'net_worth') {
+    const mentionsAccount = state.accounts.some((a) => a.name.length >= 2 && raw.includes(a.name));
+    if (
+      !mentionsAccount &&
+      !/净资产|总资产|总负债|负债|资产|余额|卡里|手里|账户|还有多少钱|剩多少钱|欠款|欠多少/.test(
+        raw
+      )
+    ) {
+      return null;
+    }
     return planAssistantTurn('看看我现在的净资产和账户余额', state, now);
   }
   if (tool === 'budget') {
+    if (!/预算|额度|超支|还能花|够不够花/.test(raw)) {
+      return null;
+    }
     return planAssistantTurn('看看本月预算剩余情况', state, now);
   }
 
@@ -3105,9 +3161,9 @@ export function planAssistantTurn(
   }
   }
 
-  // 6) 开放对话（自动附带最近对话上下文与账本真实状态，并交由 Qwen3-4B 做意图理解与自然答复）
-  const snapshotCtx = buildCompactLedgerContext(state, now);
-  const sweepCount = (state.autoSweepRules ?? []).filter((r) => r.enabled).length;
+  // 6) 开放对话（纯闲聊/身份问答直接友好应答且不硬塞资产明细；含财务意图的句子才附带账本概况与语义路由器）
+  const pureChitchat = isChitchatOrIdentityQuery(query, state.accounts);
+  const ledgerSignal = !pureChitchat && hasLedgerIntentSignal(query, state.accounts);
   const historyCtx =
     recentHistory && recentHistory.length > 0
       ? `最近对话上下文：\n${recentHistory
@@ -3115,14 +3171,33 @@ export function planAssistantTurn(
           .map((m) => `${m.role === 'user' ? '用户' : '咘咔AI'}：${m.text.slice(0, 140)}`)
           .join('\n')}\n\n`
       : '';
+
+  if (pureChitchat) {
+    return {
+      intent: 'general_chat',
+      fallbackReply:
+        '你好！我是「咘咔 AI」，运行在你 iPhone 本地的离线记账助手。我可以帮你查收支、复盘消费、做账本体检、对比规则记账，也可以用一句话帮你新建分类规则或账户自动互转规则。',
+      llmSystemPrompt:
+        '你是「咘咔记账」App 内置的本地离线 AI 助手，名叫「咘咔 AI」。所有账目和推理均在用户手机本地完成。请用简洁、亲切、自然的中文直接回答用户的问候或身份问题（2–3 句话即可），不要输出任何思考过程，也不要主动分析或罗列账目数字。',
+      llmUserPrompt: `${historyCtx}用户说：「${query}」`,
+      routerPrompt: undefined,
+    };
+  }
+
+  const snapshotCtx = buildCompactLedgerContext(state, now);
+  const sweepCount = (state.autoSweepRules ?? []).filter((r) => r.enabled).length;
   return {
     intent: 'general_chat',
     fallbackReply: isRuleOrMetaRequest
       ? `听懂了你想配置自动化/解析规则。你可以直接告诉我具体的两个账户或关键词，例如：\n·「以后放到支付宝余额的自动互转到余额宝」\n·「解析规则：看到抖音极速版提现识别为收入」\n·「以后买瑞幸都归到咖啡」\n（若相关账户还未建立，先在首页「管理」中新建账户即可一键启用。）`
       : `当前未启用离线大模型，但我已经汇总了你的最新账本：\n${snapshotCtx}\n你也可以直接问我「上周收入多少」「这月比上月多花在哪」「以后放到支付宝余额的自动互转到余额宝」或前往「我的 → 离线大模型」下载端侧 AI 开启自由对话。`,
     llmSystemPrompt: baseSystem,
-    llmUserPrompt: `${historyCtx}当前账本概况：${snapshotCtx}（已启用联动互转规则 ${sweepCount} 条、解析规则 ${state.parseRules?.length ?? 0} 条）\n\n用户说：「${query}」\n请先准确理解用户真正想解决什么问题，再给出自然、直接、有用的中文答复。`,
+    llmUserPrompt: ledgerSignal
+      ? `${historyCtx}当前账本概况：${snapshotCtx}（已启用联动互转规则 ${sweepCount} 条、解析规则 ${state.parseRules?.length ?? 0} 条）\n\n用户说：「${query}」\n请先准确理解用户真正想解决什么问题，再给出自然、直接、有用的中文答复。`
+      : `${historyCtx}用户说：「${query}」\n请直接、简洁地回答用户的问题；如果与记账无关也正常友好作答，不要强行分析用户的资产或账单。`,
     routerPrompt:
-      !skipRouter && query.length >= 3 ? buildLlmRouterPrompt(query, state.accounts) : undefined,
+      !skipRouter && ledgerSignal && query.length >= 3
+        ? buildLlmRouterPrompt(query, state.accounts)
+        : undefined,
   };
 }
