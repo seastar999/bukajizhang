@@ -24,6 +24,8 @@ import {
 } from '../components/Motion';
 import { AutoNotifyStyle, PrivacyLockTimeout, ThemeMode } from '../types';
 import { DonateSheet } from './DonateSheet';
+import { WhatsNewModal } from '../components/WhatsNewModal';
+import { APP_VERSION } from '../version';
 import { persistPickedImage, resolveLocalImageUri } from '../localImages';
 import {
   getLlmDownloadProgress,
@@ -177,6 +179,7 @@ export function MineScreen() {
   const [showPrivacySheet, setShowPrivacySheet] = useState(false);
   const [showNotifyStyleSheet, setShowNotifyStyleSheet] = useState(false);
   const [showPrivacyLockSheet, setShowPrivacyLockSheet] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showNameModal, setShowNameModal] = useState(false);
   const [showLearned, setShowLearned] = useState(false);
   const [showModelSheet, setShowModelSheet] = useState(false);
@@ -207,6 +210,8 @@ export function MineScreen() {
   const closeNotifyStyle = useCallback(() => setShowNotifyStyleSheet(false), []);
   const openPrivacyLock = useCallback(() => setShowPrivacyLockSheet(true), []);
   const closePrivacyLock = useCallback(() => setShowPrivacyLockSheet(false), []);
+  const openWhatsNew = useCallback(() => setShowWhatsNew(true), []);
+  const closeWhatsNew = useCallback(() => setShowWhatsNew(false), []);
   const openNameEditor = useCallback(() => setShowNameModal(true), []);
   const closeNameModal = useCallback(() => setShowNameModal(false), []);
   const openLearned = useCallback(() => setShowLearned(true), []);
@@ -900,10 +905,15 @@ export function MineScreen() {
       </GlassCard>
 
       <View style={{ alignItems: 'center', marginTop: 24 }}>
-        <Text style={{ fontSize: 10.5, color: t.text3, lineHeight: 18 }}>记账 v1.0.0</Text>
+        <SpringPressable onPress={openWhatsNew} hitSlop={10} scaleTo={0.96}>
+          <Text style={{ fontSize: 11, color: t.text3, lineHeight: 18 }}>
+            咘咔记账 v{APP_VERSION}
+          </Text>
+        </SpringPressable>
       </View>
 
       {/* 独立懒挂载弹窗与抽屉 */}
+      <WhatsNewModal visible={showWhatsNew} onClose={closeWhatsNew} />
       <DonateSheet visible={showDonate} onClose={closeDonate} />
       <RecurringSheet visible={showRecurring} onClose={closeRecurring} />
       <DataTransferSheet mode={dataSheetMode} onClose={closeDataSheet} />

@@ -9,6 +9,7 @@ import { PageBackground, StatusBarFade } from '../components/Glass';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { AddSheetProvider, useAddSheet } from '../components/AddSheetHost';
 import { AppLockGate } from '../components/AppLockGate';
+import { WhatsNewModal } from '../components/WhatsNewModal';
 import { RuleDraftProvider } from '../ruleDraft';
 import { useAutoEntry } from '../autoEntry';
 import { useNativeAutoBridge } from '../nativeAuto';
@@ -141,6 +142,7 @@ function WidgetDeepLinkBridge({ locked, lockSynced }: { locked: boolean; lockSyn
 
 function RootShell() {
   const t = useTheme();
+  const { ready } = useStore();
   const [locked, setLocked] = useState(false);
   const [lockSynced, setLockSynced] = useState(Platform.OS !== 'ios');
   const handleLockStateChange = useCallback((isLocked: boolean) => {
@@ -167,6 +169,7 @@ function RootShell() {
             <Stack.Screen name="+not-found" options={{ animation: 'none' }} />
           </Stack>
           <StatusBarFade />
+          <WhatsNewModal blocked={!ready || !lockSynced || locked} />
           <AppLockGate onLockStateChange={handleLockStateChange} />
         </View>
       </RuleDraftProvider>
