@@ -1694,6 +1694,7 @@ export async function completeChatStream(opts: {
     let lastThinking = '';
     let thinkingStartAt = 0;
     let thinkingEndAt = 0;
+    const streamStartAt = Date.now();
     try {
       const ctx = await getOrInitContext();
       if (opts.signal?.cancelled) {
@@ -1738,19 +1739,27 @@ export async function completeChatStream(opts: {
               typeof data.reasoning_content === 'string' && data.reasoning_content.trim().length > 0;
             const hasStructuredContent =
               typeof data.content === 'string' && data.content.trim().length > 0;
+            const rawSoFar = data.accumulated_text ?? rawChunks;
+            const closedSoFar = rawSoFar.toLowerCase().includes('</think>');
 
             let visible = '';
             let thinking = '';
 
-            if (hasStructuredRc || hasStructuredContent) {
-              thinking = hasStructuredRc
-                ? data.reasoning_content!.replace(/<\/?think>/gi, '').trim()
-                : '';
+            if (hasStructuredRc) {
+              thinking = data.reasoning_content!.replace(/<\/?think>/gi, '').trim();
               visible = hasStructuredContent
                 ? splitChatOutput(data.content!, false).content
                 : '';
+            } else if (hasStructuredContent) {
+              // 若未提供 reasoning_content，则对 DeepSeek 家族按是否已闭合 </think> 严格防泄露
+              const split = splitChatOutput(
+                data.content!,
+                isDeepSeekReasoning && !closedSoFar
+              );
+              visible = split.content;
+              thinking = split.thinking;
             } else {
-              const split = splitChatOutput(data.accumulated_text ?? rawChunks, isDeepSeekReasoning);
+              const split = splitChatOutput(rawSoFar, isDeepSeekReasoning);
               visible = split.content;
               thinking = split.thinking;
             }
@@ -1787,14 +1796,25 @@ export async function completeChatStream(opts: {
         typeof (res as any).reasoning_content === 'string'
           ? (res as any).reasoning_content.replace(/<\/?think>/gi, '').trim()
           : '';
-      const fallbackSplit = splitChatOutput(res.text || rawChunks || '', isDeepSeekReasoning);
+      const fullRaw = res.text || rawChunks || '';
+      const closedInRaw = fullRaw.toLowerCase().includes('</think>');
+      const fallbackSplit = splitChatOutput(fullRaw, isDeepSeekReasoning);
+      const contentSplit = resContent.trim()
+        ? splitChatOutput(
+            resContent,
+            isDeepSeekReasoning && !resReasoning && !closedInRaw
+          )
+        : { content: '', thinking: '' };
 
-      const finalText = resContent.trim()
-        ? splitChatOutput(resContent, false).content
-        : fallbackSplit.content;
-      const finalThinking = (resReasoning || fallbackSplit.thinking || lastThinking).trim();
+      const finalText = resContent.trim() ? contentSplit.content : fallbackSplit.content;
+      const finalThinking = (
+        resReasoning ||
+        contentSplit.thinking ||
+        fallbackSplit.thinking ||
+        lastThinking
+      ).trim();
       const thinkingMs = finalThinking
-        ? Math.max(1000, (thinkingEndAt || Date.now()) - (thinkingStartAt || Date.now() - 1000))
+        ? Math.max(1000, (thinkingEndAt || Date.now()) - (thinkingStartAt || streamStartAt))
         : undefined;
 
       if (opts.onToken && finalText && finalText !== lastVisible) {

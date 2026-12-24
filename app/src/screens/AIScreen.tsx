@@ -104,6 +104,7 @@ type BubbleAnchor = {
   y: number;
   width: number;
   height: number;
+  touchY?: number;
 };
 
 type MessageMenuState = {
@@ -1045,7 +1046,10 @@ export function AIScreen() {
 
   const handleMenuEdit = useCallback((text: string) => {
     setMessageMenu(null);
-    composerRef.current?.setDraftAndFocus(text);
+    // 等待 Modal 退场后再拉起键盘聚焦，避免 iOS 窗口焦点切换闪跳
+    setTimeout(() => {
+      composerRef.current?.setDraftAndFocus(text);
+    }, 100);
   }, []);
 
   const handleMenuCopy = useCallback(
@@ -1058,14 +1062,19 @@ export function AIScreen() {
 
   const handleMenuSelectText = useCallback((text: string) => {
     setMessageMenu(null);
-    setSelectTextContent(text);
+    setTimeout(() => {
+      setSelectTextContent(text);
+    }, 60);
   }, []);
 
   const handleMenuShare = useCallback((text: string) => {
     setMessageMenu(null);
-    void Share.share({ message: text }).catch(() => {
-      /* 忽略取消 */
-    });
+    // iOS 上须等 Modal 控制器完成 dismiss 后再拉起系统 Share Sheet，避免静默失败
+    setTimeout(() => {
+      void Share.share({ message: text }).catch(() => {
+        /* 忽略取消 */
+      });
+    }, 240);
   }, []);
 
   const handleConfirmAutoSweep = useCallback(
@@ -2333,31 +2342,51 @@ const ChatMessageItem = React.memo(function ChatMessageItem({
     }
   }, [msg.id, card, onConfirmRuleAction]);
 
-  const handleUserLongPress = useCallback(() => {
-    const clean = (msg.text ?? '').trim();
-    if (!clean) return;
-    if (userBubbleRef.current?.measureInWindow) {
-      userBubbleRef.current.measureInWindow((x, y, width, height) => {
-        onOpenMenu('user', clean, { x, y, width, height });
-      });
-    } else {
-      const win = Dimensions.get('window');
-      onOpenMenu('user', clean, { x: win.width - 140, y: win.height * 0.4, width: 120, height: 40 });
-    }
-  }, [msg.text, onOpenMenu]);
+  const handleUserLongPress = useCallback(
+    (e: { nativeEvent?: { pageY?: number } }) => {
+      const clean = (msg.text ?? '').trim();
+      if (!clean) return;
+      const touchY = e?.nativeEvent?.pageY;
+      if (userBubbleRef.current?.measureInWindow) {
+        userBubbleRef.current.measureInWindow((x, y, width, height) => {
+          onOpenMenu('user', clean, { x, y, width, height, touchY });
+        });
+      } else {
+        const win = Dimensions.get('window');
+        onOpenMenu('user', clean, {
+          x: win.width - 140,
+          y: touchY ?? win.height * 0.4,
+          width: 120,
+          height: 40,
+          touchY,
+        });
+      }
+    },
+    [msg.text, onOpenMenu]
+  );
 
-  const handleAssistantLongPress = useCallback(() => {
-    const clean = (msg.text ?? '').trim();
-    if (!clean || msg.streaming) return;
-    if (assistantTextRef.current?.measureInWindow) {
-      assistantTextRef.current.measureInWindow((x, y, width, height) => {
-        onOpenMenu('assistant', clean, { x, y, width, height });
-      });
-    } else {
-      const win = Dimensions.get('window');
-      onOpenMenu('assistant', clean, { x: 20, y: win.height * 0.4, width: 240, height: 80 });
-    }
-  }, [msg.text, msg.streaming, onOpenMenu]);
+  const handleAssistantLongPress = useCallback(
+    (e: { nativeEvent?: { pageY?: number } }) => {
+      const clean = (msg.text ?? '').trim();
+      if (!clean || msg.streaming) return;
+      const touchY = e?.nativeEvent?.pageY;
+      if (assistantTextRef.current?.measureInWindow) {
+        assistantTextRef.current.measureInWindow((x, y, width, height) => {
+          onOpenMenu('assistant', clean, { x, y, width, height, touchY });
+        });
+      } else {
+        const win = Dimensions.get('window');
+        onOpenMenu('assistant', clean, {
+          x: 20,
+          y: touchY ?? win.height * 0.4,
+          width: 240,
+          height: 80,
+          touchY,
+        });
+      }
+    },
+    [msg.text, msg.streaming, onOpenMenu]
+  );
 
   const handleQuickCopy = useCallback(
     () => onCopyText(msg.text),
@@ -4597,23 +4626,30 @@ const MessageContextMenu = React.memo(function MessageContextMenu({
   const maxTop = win.height - insetsBottom - menuH - 20;
   const preferAbove = menu.anchor.y - menuH - 10;
   const preferBelow = menu.anchor.y + menu.anchor.height + 10;
-  const top =
-    preferAbove >= minTop
-      ? Math.min(maxTop, preferAbove)
-      : Math.max(minTop, Math.min(maxTop, preferBelow));
+  let top: number;
+  if (preferAbove >= minTop) {
+    top = Math.min(maxTop, preferAbove);
+  } else if (preferBelow <= maxTop) {
+    top = Math.max(minTop, preferBelow);
+  } else if (typeof menu.anchor.touchY === 'number') {
+    // 气泡过高撑满屏幕时，贴近长按落点上方弹出
+    top = Math.max(minTop, Math.min(maxTop, menu.anchor.touchY - menuH - 16));
+  } else {
+    top = Math.max(minTop, Math.min(maxTop, preferBelow));
+  }
 
   const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
   const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [6, 0] });
 
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose}>
-      <Pressable
+      <View
         style={[
           styles.ctxBackdrop,
           { backgroundColor: t.isDark ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.06)' },
         ]}
-        onPress={onClose}
       >
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <Animated.View
           style={[
             styles.ctxMenuWrap,
@@ -4676,7 +4712,7 @@ const MessageContextMenu = React.memo(function MessageContextMenu({
             ))}
           </View>
         </Animated.View>
-      </Pressable>
+      </View>
     </Modal>
   );
 });
